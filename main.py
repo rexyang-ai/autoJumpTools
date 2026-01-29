@@ -132,8 +132,10 @@ def main():
                     win_x, win_y, win_w, win_h = rect
                     # 在“安全”区域点击（例如，下半部分中心）以避开 UI 元素
                     # 稍微随机化
+                    # 用户要求：鼠标放在屏幕的靠上部分位置，避免跳结束后误点再玩一局等按钮
+                    # 将点击区域上移至 20%-30% 高度处
                     click_x = win_x + win_w // 2 + random.randint(-50, 50)
-                    click_y = win_y + int(win_h * 0.7) + random.randint(-50, 50)
+                    click_y = win_y + int(win_h * 0.25) + random.randint(-50, 50)
                 else:
                     click_x = piece_pos[0]
                     click_y = piece_pos[1]

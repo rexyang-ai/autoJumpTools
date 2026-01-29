@@ -25,12 +25,29 @@ class Detector:
         检查是否处于“再玩一局”界面
         """
         if self.game_over_template is not None:
+            t_h, t_w = self.game_over_template.shape[:2]
+            i_h, i_w = img.shape[:2]
+            
+            # 检查图像是否比模板小，如果是，则无法匹配（且会导致 OpenCV 崩溃）
+            if i_h < t_h or i_w < t_w:
+                print(f"警告: 截图尺寸 ({i_w}x{i_h}) 小于游戏结束模板尺寸 ({t_w}x{t_h})，跳过检测。")
+                return False
+
             gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-            res = cv2.matchTemplate(gray, self.game_over_template, cv2.TM_CCOEFF_NORMED)
-            threshold = 0.8
-            loc = np.where(res >= threshold)
-            if len(loc[0]) > 0:
-                return True
+            
+            # 尝试多尺度匹配（可选），或者简单匹配
+            # 鉴于模板大小固定，如果游戏窗口缩放，直接匹配可能失败。
+            # 这里我们简单添加一个保护，防止崩溃。
+            
+            try:
+                res = cv2.matchTemplate(gray, self.game_over_template, cv2.TM_CCOEFF_NORMED)
+                threshold = 0.8
+                loc = np.where(res >= threshold)
+                if len(loc[0]) > 0:
+                    return True
+            except cv2.error as e:
+                print(f"模板匹配错误: {e}")
+                return False
         
         # 备用策略：如果无法使用模板，我们无法确切知道。
         # 但通常如果找不到棋子，我们会怀疑是游戏结束。
@@ -66,6 +83,21 @@ class Detector:
                     max_area = area
                     piece_contour = cnt
         
+        # 备用：如果标准范围找不到，尝试更宽的范围（或 HSV 空间，这里暂且简单扩大）
+        if piece_contour is None:
+             # 尝试更宽松的阈值
+             # BGR 范围：更宽的紫色/深色
+             fallback_lower = np.array([40, 30, 30])
+             fallback_upper = np.array([160, 100, 100])
+             mask = cv2.inRange(scan_img, fallback_lower, fallback_upper)
+             contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+             for cnt in contours:
+                area = cv2.contourArea(cnt)
+                if area > 100:
+                    if area > max_area:
+                        max_area = area
+                        piece_contour = cnt
+
         if piece_contour is not None:
             # 找到轮廓的最底点
             # 这是棋子的“脚”
@@ -120,7 +152,8 @@ class Detector:
         
         # 扫描范围：
         # Y：从 1/3 高度到 piece_y
-        scan_start_y = h // 4
+        # 增加顶部偏移以避开分数显示区域
+        scan_start_y = h // 3
         scan_end_y = py - 20 # 不要扫描棋子本身
         
         if scan_end_y <= scan_start_y:
@@ -138,7 +171,8 @@ class Detector:
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         blurred = cv2.GaussianBlur(gray, (5, 5), 0)
         # 调整阈值以检测低对比度边缘（如浅色背景上的绿色方块）
-        edges = cv2.Canny(blurred, 30, 120)
+        # 降低阈值以检测更微弱的边缘
+        edges = cv2.Canny(blurred, 20, 100)
         
         # 我们从上到下扫描以找到第一条边
         # 但必须忽略棋子的 x 范围，以免如果棋子很高时检测到棋子头部
@@ -167,11 +201,14 @@ class Detector:
         
         # 过滤边缘：移除棋子区域
         # 屏蔽棋子周围的列
-        piece_width_approx = 60
+        # piece_width_approx = 60
+        # 动态计算棋子屏蔽宽度 (约 10% 屏幕宽度)
+        piece_width_approx = int(w * 0.10)
         edges[:, max(0, px - piece_width_approx):min(w, px + piece_width_approx)] = 0
         
         # 过滤边缘：移除屏幕边界（噪点、分数等）
-        border_margin = 10
+        # 增加边距以避免检测到窗口边框
+        border_margin = int(w * 0.05) # 5% 的边距
         edges[:, :border_margin] = 0
         edges[:, w-border_margin:] = 0
         

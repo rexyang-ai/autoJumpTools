@@ -12,7 +12,7 @@ class Capturer:
     def update_window(self):
         try:
             # 可能的窗口标题
-            titles = ["跳一跳", "微信", "WeChat"]
+            titles = ["跳一跳"]
             
             valid_windows = []
             
